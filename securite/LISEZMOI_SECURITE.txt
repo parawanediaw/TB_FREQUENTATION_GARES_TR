@@ -1,27 +1,70 @@
-BRIQUE DE SECURITE - tableau de bord en lecture seule, sans identification (serveur Linux)
+BRIQUE DE SECURITE - tableau de bord en lecture seule, sans identification
 
-Deja actif dans l'application :
- - Requetes SQL controlees : tout mot d'ecriture (INSERT, UPDATE, DELETE, DROP, EXEC, xp_...) bloque la requete.
-   Connexion ouverte en "ApplicationIntent=ReadOnly", compte SQL tdb_lecture (droit SELECT seulement).
- - Erreurs : message neutre a l'ecran ; detail dans le journal : journalctl -u frequentation-gares
+Deja actif dans l'application (rien a faire) :
+ - Requetes SQL controlees : tout mot d'ecriture (INSERT, UPDATE, DELETE, DROP, EXEC, xp_...) dans un
+   fichier sql/ bloque la requete. Connexion ouverte en "ApplicationIntent=ReadOnly".
+ - Erreurs : message neutre a l'ecran, detail technique seulement dans logs/streamlit.log
+   (parametres.toml, [securite] afficher_details_erreurs = false).
  - Noms de gares et de trains echappes avant affichage (protection contre l'injection de code, XSS).
- - .streamlit/config.toml : Streamlit n'ecoute que sur 127.0.0.1 (joignable seulement par nginx),
-   protection XSRF, CORS, aucune trace Python dans le navigateur, menu reduit, pas d'envoi de fichier.
- - Service systemd durci (scripts_linux/4_demarrage_automatique.sh) : compte non root, pas d'elevation
-   de droits, systeme en lecture seule ; secrets.toml en chmod 600 ; port 8501 ferme au pare-feu, 80/443 ouverts.
+ - .streamlit/config.toml : protection XSRF, CORS, aucune trace Python dans le navigateur, menu reduit,
+   pas d'envoi de fichier, aucune statistique envoyee a l'exterieur.
+ - Evenements : la table ref_evenements est seulement LUE par le tableau de bord (pas de formulaire de
+   saisie, donc ni mot de passe ni droit d'ecriture). On les saisit avec la page d'admin (service a part,
+   voir plus bas) ou dans SSMS. Les images ne sont pas dans la base : ce sont des fichiers (dossier des
+   images du serveur, puis assets/evenements/). La table ne donne que leur nom ; l'application refuse tout
+   nom qui contient un dossier ou "..", et tout lien qui menerait hors du dossier (aucun fichier lu ailleurs),
+   et affiche l'image comme image (adresse data:), jamais executee.
+ - Clic qui filtre la page : le composant composant_clic/ ne renvoie a l'application que le nom de ce qui a
+   ete clique (gare, heure, jour, train) ; il n'accepte de messages que de la page de l'application.
+   Il est servi par Streamlit depuis le meme serveur : la politique de securite (CSP) de nginx reste la meme.
 
 A faire par l'equipe systeme :
- 1. Installer nginx (paquet hors ligne) et le pilote ODBC Microsoft (msodbcsql18 + unixODBC).
- 2. Certificat HTTPS au nom DNS du tableau de bord (autorite interne) :
-      /etc/ssl/tdb/tdb.crt  et  /etc/ssl/tdb/tdb.key  (chmod 600 sur la cle)
- 3. Copier nginx_frequentation.conf dans /etc/nginx/conf.d/ ; adapter server_name (2 endroits)
-    et les chemins du certificat ; nginx -t ; systemctl enable --now nginx (ou reload).
-    nginx < 1.25 : remplacer "listen 443 ssl;" + "http2 on;" par "listen 443 ssl http2;".
-    SELinux actif : setsebool -P httpd_can_network_connect 1
- 4. Flux sortants vers les 3 serveurs SQL Server (port 1433 en general).
+ 1. Compte SQL : creer tdb_lecture avec compte_lecture_seule.sql (droit SELECT uniquement).
+    Table des evenements : outils/table_ref_evenements.sql la cree (ou la met a jour) et donne le meme
+    droit SELECT. Le pipeline de prevision la lit aussi : lui donner le droit SELECT si son compte ne l'a pas.
+ 2. HTTPS : placer un proxy devant Streamlit
+      Linux   : nginx_frequentation.conf  (copie dans /etc/nginx/conf.d/, puis nginx -t et reload)
+      Windows : web.config dans le dossier du site IIS (URL Rewrite + ARR + WebSocket)
+    puis dans .streamlit/config.toml : address = "127.0.0.1".
+ 3. Pare-feu : ouvrir 443 (et 80 pour la redirection) ; fermer 8501 vers l'exterieur.
+ 4. Fichier .streamlit/secrets.toml : lisible seulement par le compte du service
+      Windows : icacls .streamlit\secrets.toml /inheritance:r /grant:r "SYSTEM:R" "Administrateurs:F"
+      Linux   : chmod 600 .streamlit/secrets.toml ; chown <compte_service> .streamlit/secrets.toml
+ 5. Mettre a jour Streamlit lors des correctifs de securite (paquets hors ligne, meme procedure).
 
-Recette :
- - curl -s http://127.0.0.1:8501/_stcore/health  -> ok   (sur le serveur)
- - https://NOM_DNS/ s'ouvre avec le cadenas ; les chiffres se mettent a jour tout seuls (WebSocket)
- - http://SERVEUR:8501 depuis un autre poste -> ne repond pas
- - curl -skI https://NOM_DNS/ | grep -iE "strict-transport|content-security|x-frame"  -> 3 lignes
+PAGE D'ADMIN DES EVENEMENTS (admin_evenements.py) - second service, a part du tableau de bord
+Deja actif dans la page (rien a faire) :
+ - Mot de passe garde sous forme d'empreinte (PBKDF2-SHA256, 600 000 iterations, sel aleatoire) ; une
+   empreinte faible ou un mot de passe en clair dans les identifiants est refuse. Comparaison en temps
+   constant ; un compte inconnu coute le meme calcul qu'un compte connu.
+ - 5 essais manques depuis un poste en 15 minutes : acces bloque 15 minutes (20 essais tous postes
+   confondus : blocage general). Session fermee apres 30 minutes sans activite. Connexions et echecs
+   notes dans le journal du service (journalctl -u frequentation-gares-admin).
+ - Compte SQL tdb_evenements : SELECT, INSERT, UPDATE sur ref_evenements, DENY DELETE ; SELECT sur le
+   journal et Ref_Gares ; rien d'autre. Requetes toutes parametrees (aucune saisie collee dans le SQL).
+   Modification refusee si quelqu'un d'autre a modifie l'evenement entre-temps.
+ - Session : recharger la page garde la connexion. Le navigateur ne garde qu'un jeton aleatoire (256 bits)
+   dans un cookie (SameSite=Strict, Secure en HTTPS, efface a la fermeture du navigateur) ; le service garde
+   la session, liee a l'adresse du poste, fermee apres 30 minutes sans activite, a la deconnexion ou au
+   redemarrage du service. Le cookie est pose par la page (Streamlit ne permet pas d'en-tete Set-Cookie) :
+   il n'est donc pas HttpOnly ; d'ou l'echappement de toutes les saisies affichees (XSS).
+ - Journal des modifications tenu par SQL Server (declencheur) : qui, quand, quoi, meme depuis SSMS.
+ - Images : seule une vraie image PNG, JPEG ou WebP passe (contenu verifie, pas le nom du fichier) ;
+   5 Mo et 40 millions de pixels au plus (bombe de decompression refusee) ; relue puis re-encodee
+   (metadonnees et contenu cache retires) ; nom de fichier fabrique par la page, jamais celui envoye ;
+   ecriture d'un seul coup dans le dossier des images, droits 644.
+ - Saisies affichees echappees (XSS) ; aucune trace Python a l'ecran, message neutre avant connexion.
+ - Reglages du tableau de bord (logo, pages du menu, horaires, alertes...) : ecrits par la page d'admin dans
+   reglages_tableau_de_bord.json, dans le dossier des images (un seul ecrit a la fois, d'un seul coup, droits
+   644, refus si quelqu'un a enregistre entre-temps). Le tableau de bord ne fait jamais confiance a ce fichier :
+   liste fermee de reglages, types et bornes controles, noms d'images fabriques par la page et cherches
+   seulement dans le dossier des images ; une valeur refusee est ignoree (parametres.toml s'applique). Aucun
+   secret dans ce fichier.
+A faire par l'equipe systeme (detail : GUIDE_DEPLOIEMENT.html, « Page d'admin des evenements ») :
+ 6. Service : sudo scripts_linux/4_demarrage_automatique.sh admin. Compte systeme frequentation-admin,
+    systemd ProtectSystem=strict : il ne peut ecrire que dans /var/lib/frequentation-gares.
+ 7. Identifiants de la page : /var/lib/frequentation-gares/.streamlit/secrets.toml, chmod 600, proprietaire
+    frequentation-admin. Jamais dans le secrets.toml du tableau de bord ni dans le depot Git.
+ 8. nginx : second bloc server de nginx_frequentation.conf, nom DNS a part, allow/deny limites aux postes
+    du reseau interne, envoi d'images limite a 6 Mo, frame-ancestors 'none', aucune mise en cache.
+ 9. Verification : verifier_installation.py --admin (droits SQL, suppression interdite, droits des fichiers).

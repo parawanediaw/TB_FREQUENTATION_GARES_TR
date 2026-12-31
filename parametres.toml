@@ -1,4 +1,4 @@
-# ═══════════════════════════════════════════════════════════════════════════
+﻿# ═══════════════════════════════════════════════════════════════════════════
 #  Tableau de bord « Fréquentation des gares » : réglages
 # ═══════════════════════════════════════════════════════════════════════════
 #  Après une modification : recharger la page dans le navigateur (touche F5).
@@ -10,7 +10,7 @@
 # "demo" : chiffres simulés, sans base de données, pour tester l'affichage.
 mode = "reel"
 
-# Pages « Suivi des trains », « Serpent de charge » et « JOJ » : affichées.
+# Pages « Suivi des trains » et « Serpent de charge » : affichées (l’onglet d’un événement dépend de [evenements]).
 # (L'écran TV reste désactivé.)
 afficher_pages_simulees = true
 
@@ -27,7 +27,7 @@ decalage_utc_heures = 0
 
 [historique]
 # Nombre de semaines qui servent de référence « habituelle »
-# (comparaisons « vs. semaine habituelle », carte de chaleur, période normale des JOJ).
+# (comparaisons « vs. semaine habituelle », carte de chaleur, période normale avant un événement).
 semaines_reference = 4
 
 [horaires]
@@ -35,16 +35,22 @@ semaines_reference = 4
 # À VÉRIFIER avec les horaires réels.
 normaux = [[5, 23], [5, 23], [5, 23], [5, 23], [5, 23], [5, 23], [6, 22]]
 
-[joj]
-# Bloc « JOJ Dakar 2026 » de la page Fréquentation. Mettre false pour le retirer.
+[evenements]
+# Événements (JOJ, festival, match, Magal…) : ils se déclarent dans la table ref_evenements
+# (à créer une fois avec outils/table_ref_evenements.sql), pas ici.
+# Mettre false pour retirer l'onglet de l'événement et le résumé de la page Fréquentation.
 afficher = true
-debut = 2026-10-31
-fin = 2026-11-13
-# Horaires pendant les Jeux, tous les jours (24 = minuit).
-horaires = [5, 24]
-# Objectif de voyageurs (entrées) cumulés sur toute la durée des Jeux. 0 = pas d'objectif :
-# la page affiche alors la projection de fin des Jeux.
-objectif = 0
+# L'onglet de l'événement apparaît ce nombre de jours avant le début, et reste ce nombre de jours après la fin.
+jours_avant = 7
+jours_apres = 7
+# Serveur où se trouve la table ref_evenements : "validations" ([sqlserver]) ou "previsions" ([sqlserver_previsions]).
+connexion = "validations"
+# Dossier du serveur où la page d'admin range les images (bannières, emblèmes), à part du code :
+# un déploiement par Git ne peut ni les effacer ni les écraser. Le tableau de bord y cherche d'abord
+# les images, puis dans assets/evenements/ (images livrées avec le code, comme celles des JOJ).
+# Créé par : sudo scripts_linux/4_demarrage_automatique.sh admin. Un dossier absent est simplement ignoré.
+# Vide ("") : assets/evenements/ seulement, et la page d'admin n'accepte pas d'image.
+dossier_images = "./img_evenements"
 
 [exploitation]
 # Pages « Suivi des trains » et « Serpent de charge » : horaires GTFS théoriques, retards simulés.

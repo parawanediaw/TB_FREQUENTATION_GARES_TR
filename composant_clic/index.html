@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Bloc cliquable du tableau de bord</title>
+<!--
+  Petit composant Streamlit (sans bibliothèque externe) : il affiche un bloc HTML du tableau de bord
+  et renvoie à l'application la valeur de l'élément cliqué (attribut data-clic="…").
+  Il ne fait que lire et afficher : aucune donnée n'est envoyée ailleurs qu'à l'application elle-même.
+  Protocole Streamlit des composants : streamlit:componentReady → streamlit:render (arguments)
+  → streamlit:setFrameHeight (hauteur) et streamlit:setComponentValue (clic).
+-->
+<style id="base">
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+body { font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 16px; line-height: 1.6;
+  color: #0B1F55; -webkit-font-smoothing: antialiased; }
+#racine { display: flow-root; }
+[data-clic] { cursor: pointer; }
+[data-clic]:focus { outline: none; }
+[data-clic]:focus-visible { outline: 2px solid #1B6EF3; outline-offset: 2px; }
+#bulle { position: fixed; z-index: 1000; left: 0; top: 0; max-width: 280px; padding: 5px 9px; border-radius: 7px; background: #0B1F55;
+  color: #fff; font-size: 11px; font-weight: 600; line-height: 1.35; pointer-events: none; opacity: 0; transition: opacity .08s;
+  box-shadow: 0 4px 14px rgba(11, 31, 85, .25); }
+#bulle.on { opacity: 1; }
+#cadre { display: block; width: 100%; border: 0; }
+</style>
+<!-- règles placées après la feuille de style copiée de la page : elles gardent le fond transparent -->
+<style id="fin">
+html:root, html body { background: transparent !important; }
+[data-tip]:hover::after { content: none !important; display: none !important; }
+</style>
+</head>
+<body>
+<div id="racine" data-testid="stMarkdownContainer"></div>
+<div id="bulle" role="tooltip"></div>
+<script>
+(function () {
+  'use strict';
+  var racine = document.getElementById('racine');
+  var bulle = document.getElementById('bulle');
+  var fin = document.getElementById('fin');
+  var dernier = { html: null, doc: null };
+  var hauteurFixe = 0;
+  var cssBrut = null;
+
+  function message(type, donnees) {
+    var m = { isStreamlitMessage: true, type: type };
+    for (var k in donnees || {}) { m[k] = donnees[k]; }
+    window.parent.postMessage(m, '*');
+  }
+
+  function envoyerHauteur() {
+    var h = hauteurFixe || Math.ceil(racine.getBoundingClientRect().height);
+    message('streamlit:setFrameHeight', { height: h });
+  }
+
+  // Valeur renvoyée à l'application : ce qui a été cliqué, et un numéro unique (un clic = un traitement)
+  function envoyer(valeur) {
+    message('streamlit:setComponentValue', { value: { cle: String(valeur), n: Date.now() }, dataType: 'json' });
+  }
+  window.envoyerClic = envoyer;  // utilisé par la carte (page complète affichée dans un cadre)
+
+  // Adresse de base = racine de l'application : les polices et la carte (app/static/…) se chargent comme dans la page
+  (function () {
+    var i = location.href.indexOf('/component/');
+    if (i > 0) {
+      var b = document.createElement('base');
+      b.href = location.href.slice(0, i + 1);
+      document.head.insertBefore(b, document.head.firstChild);
+    }
+  })();
+
+  // Feuille de style : copiée de la page (balise <style> qui commence par « tb-styles »).
+  // Les règles @media sont évaluées sur la largeur de la fenêtre, comme dans la page.
+  function largeurFenetre() {
+    try { return window.parent.innerWidth || window.innerWidth; } catch (e) { return window.innerWidth; }
+  }
+  function adapterMedias(css) {
+    var W = largeurFenetre();
+    return css.replace(/@media\s*\(\s*(max|min)-width\s*:\s*(\d+(?:\.\d+)?)px\s*\)/g, function (m, sens, v) {
+      var ok = sens === 'max' ? W <= +v : W >= +v;
+      return '@media ' + (ok ? 'all' : 'not all');
+    });
+  }
+  function copierStyles(forcer) {
+    var texte = '';
+    try {
+      window.parent.document.querySelectorAll('style').forEach(function (s) {
+        var t = s.textContent || '';
+        if (t.indexOf('/* tb-styles */') >= 0) { texte += t + '\n'; }
+      });
+    } catch (e) { return; }
+    if (!texte || (texte === cssBrut && !forcer)) { return; }
+    cssBrut = texte;
+    var el = document.getElementById('copie');
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'copie';
+      document.head.insertBefore(el, fin);
+    }
+    el.textContent = adapterMedias(texte);
+  }
+  try {
+    window.parent.addEventListener('resize', function () { copierStyles(true); envoyerHauteur(); });
+  } catch (e) { /* page parente inaccessible : les règles @media gardent la largeur du cadre */ }
+
+  // Éléments cliquables : atteignables au clavier (Tab, puis Entrée ou Espace)
+  function preparer() {
+    racine.querySelectorAll('[data-clic]').forEach(function (el) {
+      if (!el.hasAttribute('tabindex')) { el.setAttribute('tabindex', '0'); }
+      if (!el.hasAttribute('role')) { el.setAttribute('role', 'button'); }
+    });
+  }
+
+  // La carte porte ses données entre deux repères. Si le reste de la page (son « modèle ») n'a pas changé,
+  // les nouvelles données lui sont passées sur place : pas de rechargement, donc pas de clignotement,
+  // et le zoom ou le cadrage choisis par l'utilisateur sont gardés.
+  var DEBUT_DONNEES = '/*DONNEES-CARTE*/', FIN_DONNEES = '/*FIN-DONNEES-CARTE*/';
+  function decouper(doc) {
+    var a = doc ? doc.indexOf(DEBUT_DONNEES) : -1, b = a >= 0 ? doc.indexOf(FIN_DONNEES, a) : -1;
+    if (b < 0) { return null; }
+    return { modele: doc.slice(0, a) + doc.slice(b), donnees: doc.slice(a + DEBUT_DONNEES.length, b) };
+  }
+  function majSurPlace(f, ancien, nouveau) {
+    var avant = decouper(ancien), apres = decouper(nouveau);
+    if (!f || !avant || !apres || avant.modele !== apres.modele) { return false; }
+    try {
+      return !!(f.contentWindow && typeof f.contentWindow.majCarte === 'function'
+                && f.contentWindow.majCarte(JSON.parse(apres.donnees)) === true);
+    } catch (e) { return false; }  // carte pas encore prête ou données illisibles : elle sera rechargée
+  }
+
+  function afficher(args) {
+    copierStyles(false);
+    hauteurFixe = +args.hauteur || 0;
+    if (args.doc) {
+      // page complète (carte Leaflet) : affichée dans un cadre ; elle appelle parent.envoyerClic(…)
+      if (args.doc !== dernier.doc) {
+        var f = document.getElementById('cadre');
+        var surPlace = majSurPlace(f, dernier.doc, args.doc);
+        dernier = { html: null, doc: args.doc };
+        if (!f) {
+          racine.innerHTML = '';
+          f = document.createElement('iframe');
+          f.id = 'cadre';
+          f.title = args.titre || 'Carte';
+          racine.appendChild(f);
+        }
+        f.style.height = (hauteurFixe || 320) + 'px';
+        if (!surPlace) { f.srcdoc = args.doc; }
+      }
+    } else if (args.html !== dernier.html) {
+      dernier = { html: args.html, doc: null };
+      cacherBulle();
+      racine.innerHTML = args.html || '';
+      preparer();
+    }
+    envoyerHauteur();
+  }
+
+  // Clic (souris ou clavier) sur un élément marqué data-clic
+  function cible(ev) {
+    var el = ev.target && ev.target.closest ? ev.target.closest('[data-clic]') : null;
+    return el && racine.contains(el) ? el : null;
+  }
+  racine.addEventListener('click', function (ev) {
+    var el = cible(ev);
+    if (!el) { return; }
+    ev.preventDefault();
+    envoyer(el.getAttribute('data-clic'));
+  });
+  racine.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Enter' && ev.key !== ' ') { return; }
+    var el = cible(ev);
+    if (!el) { return; }
+    ev.preventDefault();
+    envoyer(el.getAttribute('data-clic'));
+  });
+
+  // Infobulles data-tip : placées dans le cadre (jamais coupées par ses bords)
+  var survole = null;
+  function cacherBulle() { survole = null; bulle.classList.remove('on'); }
+  racine.addEventListener('mouseover', function (ev) {
+    var el = ev.target && ev.target.closest ? ev.target.closest('[data-tip]') : null;
+    if (!el || el === survole) { return; }
+    survole = el;
+    bulle.textContent = el.getAttribute('data-tip');
+    bulle.classList.add('on');
+    var r = el.getBoundingClientRect(), b = bulle.getBoundingClientRect();
+    var x = r.left + r.width / 2 - b.width / 2, y = r.top - b.height - 6;
+    if (y < 2) { y = r.bottom + 6; }
+    x = Math.max(2, Math.min(x, window.innerWidth - b.width - 2));
+    y = Math.max(2, Math.min(y, window.innerHeight - b.height - 2));
+    bulle.style.left = x + 'px';
+    bulle.style.top = y + 'px';
+  });
+  racine.addEventListener('mouseout', function (ev) {
+    if (survole && !(ev.relatedTarget && survole.contains(ev.relatedTarget))) { cacherBulle(); }
+  });
+
+  if (window.ResizeObserver) { new ResizeObserver(envoyerHauteur).observe(racine); }
+
+  // Arguments envoyés par l'application, à chaque affichage de la page
+  window.addEventListener('message', function (ev) {
+    if (ev.source !== window.parent && ev.source !== null) { return; }  // seulement la page de l'application
+    var d = ev.data || {};
+    if (d.type === 'streamlit:render') { afficher(d.args || {}); }
+  });
+  message('streamlit:componentReady', { apiVersion: 1 });
+})();
+</script>
+</body>
+</html>

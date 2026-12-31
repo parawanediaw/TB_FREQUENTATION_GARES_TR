@@ -11,6 +11,7 @@ USE DWHBO;
 CREATE USER tdb_lecture FOR LOGIN tdb_lecture;
 GRANT SELECT ON dbo.Validations_load_30mn TO tdb_lecture;
 GRANT SELECT ON dbo.Ref_Gares            TO tdb_lecture;
+GRANT SELECT ON dbo.ref_evenements       TO tdb_lecture;   -- table des evenements (outils/table_ref_evenements.sql)
 DENY INSERT, UPDATE, DELETE, ALTER, EXECUTE TO tdb_lecture;   -- aucun droit d'ecriture
 GO
 

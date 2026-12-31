@@ -57,7 +57,7 @@ dd { margin: 2px 0 0 0; }
 <main>
 
 <h1>Tableau de bord « Fréquentation des gares »</h1>
-<p class="chapeau">Guide de déploiement sur un serveur Windows ou Linux sans accès Internet, avec les validations lues dans SQL Server.</p>
+<p class="chapeau">Guide de déploiement sur un serveur Windows sans accès Internet, avec les validations lues dans SQL Server.</p>
 
 <div class="carte">
   <strong>En bref.</strong> Le tableau de bord est une application <strong>Streamlit</strong> (un outil Python qui affiche une page web).
@@ -68,13 +68,10 @@ dd { margin: 2px 0 0 0; }
 
 <h2>Avant de commencer</h2>
 <dl>
-  <dt>Anaconda, sur le PC et sur le serveur</dt>
-  <dd>Les scripts utilisent le Python d'<strong>Anaconda</strong> (la distribution Python installée sur les deux machines). Ils le cherchent
-  tout seuls aux emplacements habituels (<code>C:\ProgramData\anaconda3</code>, <code>C:\Users\…\anaconda3</code>, <code>C:\anaconda3</code>…).
-  S'il est ailleurs, écrire son dossier (celui qui contient <code>python.exe</code>) dans <code>outils\chemin_anaconda.txt</code>.
-  Sur le serveur, l'étape 2 y enregistre le dossier trouvé : le démarrage automatique, qui tourne avec le compte Windows SYSTEM, en a besoin.
-  L'application s'installe dans son propre environnement (<code>.venv</code>) : l'environnement de base d'Anaconda n'est pas modifié.
-  Pour connaître la version de Python du serveur : <code>python --version</code> dans « Anaconda Prompt ».</dd>
+  <dt>Sur le serveur : Python 64 bits (version 3.10 à 3.13)</dt>
+  <dd>Vérifier avec la commande <code>python --version</code> dans une invite de commandes. S'il n'y en a pas : télécharger
+  l'installateur « Windows installer (64-bit) » sur python.org depuis le PC qui a Internet, le copier sur le serveur, l'installer
+  en cochant <em>Add python.exe to PATH</em> (ce qui rend la commande <code>python</code> disponible partout).</dd>
   <dt>Sur le serveur : le pilote ODBC pour SQL Server</dt>
   <dd>Le <strong>pilote ODBC</strong> est le composant Windows qui permet à un programme de dialoguer avec SQL Server.
   Il est sans doute déjà là si des traitements Python tournent sur ce serveur. Pour le vérifier : menu Démarrer,
@@ -91,7 +88,7 @@ dd { margin: 2px 0 0 0; }
 
 <div class="carte etape"><div class="num">1</div><div>
   <h3>Préparer le paquet <span class="ou">PC avec Internet</span></h3>
-  <p>Sur un PC Windows qui a Internet et Anaconda, double-cliquer sur <code>scripts\1_preparer_sur_un_pc_avec_internet.bat</code>.
+  <p>Sur un PC Windows qui a Internet et Python, double-cliquer sur <code>scripts\1_preparer_sur_un_pc_avec_internet.bat</code>.
   Le script demande la version de Python <strong>du serveur</strong> (par exemple <code>3.12</code>), puis télécharge :</p>
   <ul>
     <li>les <strong>paquets Python</strong> (les bibliothèques dont l'application a besoin) dans le dossier <code>paquets\</code> ;</li>
@@ -108,7 +105,7 @@ dd { margin: 2px 0 0 0; }
   <ol>
     <li>crée l'<strong>environnement Python</strong> <code>.venv</code> : un dossier qui contient les paquets de l'application, isolé du reste du serveur ;</li>
     <li>installe les paquets depuis <code>paquets\</code>, sans Internet ;</li>
-    <li>crée <code>.streamlit\secrets.toml</code> et l'ouvre dans le Bloc-notes : y saisir les identifiants des deux serveurs SQL (section <code>[sqlserver]</code> pour les validations, section <code>[sqlserver_previsions]</code> pour les prévisions), enregistrer, fermer ;</li>
+    <li>crée <code>.streamlit\secrets.toml</code> et l'ouvre dans le Bloc-notes : y saisir le serveur, la base, l'utilisateur et le mot de passe SQL, enregistrer, fermer ;</li>
     <li>lance la vérification (voir étape 3).</li>
   </ol>
   <div class="note alerte"><code>secrets.toml</code> contient un mot de passe : ne jamais l'envoyer par mail ni le copier ailleurs.</div>
@@ -116,7 +113,7 @@ dd { margin: 2px 0 0 0; }
 
 <div class="carte etape"><div class="num">3</div><div>
   <h3>Adapter les requêtes SQL, puis vérifier <span class="ou srv">Serveur</span></h3>
-  <p>Le dossier <code>sql\</code> contient trois requêtes qui décrivent les tables. C'est <strong>le seul endroit</strong> où figurent
+  <p>Le dossier <code>sql\</code> contient cinq requêtes qui décrivent les tables. C'est <strong>le seul endroit</strong> où figurent
   des noms de colonnes : les lignes marquées <code>-- À ADAPTER</code> sont des exemples à remplacer par les vrais noms.</p>
   <div class="tableau"><table>
     <tr><th>Fichier</th><th>Colonnes à renvoyer (avec exactement ces noms, grâce à <code>AS</code>)</th></tr>
@@ -125,6 +122,15 @@ dd { margin: 2px 0 0 0; }
     <tr><td><code>2_previsions.sql</code></td><td><code>date_heure</code> (début de l'heure prévue), <code>gare</code>, <code>sens</code>, <code>nb</code> (nombre prévu) ;
       facultatif : <code>nb_bas</code> et <code>nb_haut</code> pour dessiner une bande d'incertitude autour de la courbe.</td></tr>
     <tr><td><code>3_gares.sql</code></td><td><code>gare</code> ; facultatif : <code>ordre</code> (position sur la ligne), <code>zone</code>, <code>latitude</code>, <code>longitude</code>.</td></tr>
+    <tr><td><code>4_gtfs_horaires.sql</code></td><td>Horaires théoriques GTFS d'une journée (tables GTFS standard) : pages « Suivi des trains » et « Serpent de charge ».</td></tr>
+    <tr><td><code>5_evenements.sql</code></td><td><code>code</code>, <code>libelle</code>, <code>date_debut</code>, <code>date_fin</code> ; facultatif : <code>libelle_court</code>, <code>categorie</code>,
+      <code>gares</code>, <code>heure_ouverture</code>, <code>heure_fermeture</code>, <code>objectif</code>, <code>image</code>, <code>embleme</code>
+      (ces deux derniers : <strong>noms</strong> de fichiers, rangés dans le dossier des images du serveur par la page d'admin, ou dans
+      <code>assets\evenements\</code> pour ceux livrés avec le code ; les images ne sont jamais dans la base).
+      Lit la table <code>dbo.ref_evenements</code>, remplie avec la page d'admin (voir plus bas), créée ou mise à jour avec <code>outils\table_ref_evenements.sql</code>
+      (par un administrateur, dans SSMS : le script crée la table, ou ajoute ses nouvelles colonnes à une table existante, donne le droit
+      de lecture au compte <code>tdb_lecture</code> et saisit les JOJ 2026 ; sans danger s'il est relancé).
+      Le pipeline de prévision lit la même table : un événement saisi ici entre aussi dans les prévisions.</td></tr>
   </table></div>
   <p>Pour voir les colonnes réelles des tables :</p>
   <pre><code>.venv\Scripts\python.exe verifier_installation.py --colonnes</code></pre>
@@ -155,48 +161,109 @@ dd { margin: 2px 0 0 0; }
   Pour supprimer la tâche : <code>schtasks /delete /tn "Frequentation des gares" /f</code>.</p>
 </div></div>
 
-<h2>Sur un serveur Linux</h2>
-<p>Même principe, avec les scripts du dossier <code>scripts_linux/</code> (à lancer dans un terminal). Différences avec Windows :</p>
-<div class="tableau"><table>
-  <tr><th>Étape</th><th>Linux</th></tr>
-  <tr><td>Avant de commencer</td><td>Anaconda installé sur le serveur (dossier écrit dans <code>outils/chemin_anaconda_linux.txt</code> s'il n'est pas à un emplacement habituel).
-    Le <strong>pilote Microsoft ODBC pour SQL Server</strong> et <strong>unixODBC</strong> (la couche ODBC de Linux) doivent être installés
-    par l'administrateur du serveur : paquets <code>msodbcsql18</code> et <code>unixODBC</code>, téléchargés depuis le site de Microsoft sur une machine qui a Internet.
-    Dans <code>secrets.toml</code>, écrire alors <code>pilote = 'ODBC Driver 18 for SQL Server'</code>.</td></tr>
-  <tr><td>1. Préparer</td><td>Sur ton PC Windows : <code>scripts\1_preparer_sur_un_pc_avec_internet.bat 3.12 linux</code> (3.12 = version de Python du serveur).
-    Les paquets pour Linux vont dans <code>paquets_linux/</code>. Depuis une machine Linux : <code>scripts_linux/1_preparer_sur_un_pc_avec_internet.sh 3.12</code>.</td></tr>
-  <tr><td>2. Installer</td><td>Copier le dossier sur le serveur, de préférence dans un chemin <strong>sans espace</strong> (par exemple <code>/opt/frequentation_gares</code>),
-    puis <code>bash scripts_linux/2_installer_sur_le_serveur.sh</code>. Au premier passage, le script crée <code>.streamlit/secrets.toml</code> :
-    le remplir (<code>nano .streamlit/secrets.toml</code>) puis relancer le script, qui fait alors la vérification.</td></tr>
-  <tr><td>3. Essayer</td><td><code>bash scripts_linux/3_lancer.sh</code>, puis <code>http://NOM_DU_SERVEUR:8501</code>. Ctrl+C arrête.</td></tr>
-  <tr><td>4. Mettre en service</td><td><code>sudo bash scripts_linux/4_demarrage_automatique.sh</code> : crée le <strong>service systemd</strong>
-    <code>frequentation-gares</code> (l'équivalent Linux de la tâche planifiée : démarrage avec le serveur, relance automatique)
-    et ouvre le port 8501 dans le pare-feu (firewalld ou ufw). Journal : <code>journalctl -u frequentation-gares -f</code>.</td></tr>
-  <tr><td>Arrêter</td><td><code>bash scripts_linux/5_arreter.sh</code></td></tr>
-</table></div>
-
 <h2>Réglages courants : <code>parametres.toml</code></h2>
 <p>Ce fichier s'ouvre avec le Bloc-notes. Après une modification, recharger la page dans le navigateur (touche F5).</p>
 <div class="tableau"><table>
   <tr><th>Réglage</th><th>Rôle</th></tr>
   <tr><td><code>mode</code></td><td><code>"reel"</code> : vraies données SQL Server. <code>"demo"</code> : chiffres simulés, sans base, pour tester l'affichage.</td></tr>
-  <tr><td><code>afficher_pages_simulees</code></td><td>Affiche les pages « Suivi des trains » et « Serpent de charge » (horaires GTFS théoriques, retards simulés : ce n'est pas du GTFS-Realtime). L'écran TV n'est plus proposé.</td></tr>
-  <tr><td><code>[joj] objectif</code></td><td>Objectif de voyageurs cumulés sur les Jeux. À 0, le résumé JOJ affiche la projection de fin des Jeux à la place.</td></tr>
-  <tr><td><code>[exploitation]</code></td><td>Parc de rames, places par rame (pour le taux de charge) et retard simulé maximal. <strong>À confirmer.</strong></td></tr>
+  <tr><td><code>afficher_pages_simulees</code></td><td>Les pages « Suivi des trains », « Serpent de charge » et « Écran TV » n'ont pas encore de vraie source :
+    elles sont masquées en mode réel. <code>true</code> les affiche avec la mention « Données simulées ».</td></tr>
   <tr><td><code>[horaires] normaux</code></td><td>Ouverture et fermeture du service, du lundi au dimanche. <strong>À vérifier</strong> : elles servent au « cumul depuis l'ouverture » et à la mention « Service fermé ».</td></tr>
-  <tr><td><code>[joj]</code></td><td>Dates et horaires des JOJ Dakar 2026 ; <code>afficher = false</code> retire le bloc après les Jeux.</td></tr>
+  <tr><td><code>[evenements]</code></td><td>Remplace l'ancienne section <code>[joj]</code>. Les événements eux-mêmes (JOJ, festival, match…) se saisissent dans la table
+    <code>dbo.ref_evenements</code>, avec la page d'admin (voir plus bas) : leur onglet, leur bannière, leurs horaires et leur résumé apparaissent
+    seuls dans le tableau de bord (10 minutes au plus). La page d'admin range la bannière et l'emblème dans le dossier des images du serveur,
+    à part du code : un déploiement ne peut ni les effacer ni les écraser. La table ne contient que leur nom.
+    Ici : <code>afficher</code> (onglet et résumé, oui ou non), <code>jours_avant</code> et <code>jours_apres</code> (l'onglet apparaît 7 jours avant
+    le début et reste 7 jours après la fin), <code>connexion</code> (serveur où se trouve la table), <code>dossier_images</code> (dossier des
+    images du serveur : <code>/var/lib/frequentation-gares/evenements</code> ; le tableau de bord y cherche d'abord, puis dans
+    <code>assets\evenements\</code>).</td></tr>
   <tr><td><code>[zones]</code></td><td>Regroupement des gares pour le filtre en haut de page, par exemple <code>"Zone Dakar" = ["Dakar", "Colobane"]</code>.</td></tr>
   <tr><td><code>alerte_retard_minutes</code></td><td>Délai sans nouvelle validation au-delà duquel l'en-tête passe en orange « Données en retard » (45 min par défaut, les validations arrivant toutes les 30 min).</td></tr>
   <tr><td><code>semaines_reference</code></td><td>Nombre de semaines qui servent de référence « habituelle » (4 par défaut).</td></tr>
 </table></div>
 
-<h2>GTFS théorique et simulation des trains</h2>
-<p>La requête <code>sql/4_gtfs_horaires.sql</code> lit les services actifs dans <code>calendar</code>, les circulations dans <code>trip</code>, les lignes dans <code>route</code>, les arrêts et horaires dans <code>stop</code> et <code>stop_time</code>. Les pages Suivi, Serpent de charge et Écran TV sont activées. Les positions et retards sont simulés à partir des horaires ; aucune source GPS ou GTFS-RT n'est branchée.</p>
-<p>Si les tables GTFS sont sur un autre serveur, ajouter la section <code>[sqlserver_gtfs]</code> dans <code>.streamlit/secrets.toml</code> (un exemple figure dans <code>.streamlit/secrets.toml.exemple</code>). Adapter les noms de colonnes dans <code>sql/4_gtfs_horaires.sql</code> si le schéma importé diffère du standard GTFS.</p>
+<h2>Page d'admin du tableau de bord (serveur Linux)</h2>
+<p>Ajouter, modifier ou masquer un événement sans SSMS, et changer des réglages du tableau de bord sans déploiement : une page à part,
+<code>admin_evenements.py</code>, servie par un <strong>second service</strong>. Le tableau de bord public reste en lecture seule et sans
+identification ; la page d'admin, elle :</p>
+<ul>
+  <li>demande un <strong>mot de passe</strong> (gardé sous forme d'empreinte, jamais en clair) ; 5 essais manqués bloquent l'accès
+    15 minutes ; la session se ferme après 30 minutes sans activité ;</li>
+  <li>a son propre <strong>compte SQL</strong>, <code>tdb_evenements</code> : lire, ajouter et modifier les événements, <strong>jamais supprimer</strong>
+    (la page masque, elle n'efface pas) ;</li>
+  <li>n'écrit sur le disque que dans le <strong>dossier des images</strong> : des images qu'elle a relues et ré-encodées, et le fichier
+    des réglages <code>reglages_tableau_de_bord.json</code> ;</li>
+  <li>note chaque modification dans un <strong>journal</strong> (qui, quand, quoi), qu'elle soit faite par la page ou dans SSMS.</li>
+</ul>
+
+<div class="carte etape"><div class="num">A</div><div>
+  <h3>Base de données <span class="ou srv">Administrateur de la base</span></h3>
+  <ol>
+    <li>Créer le compte <code>tdb_evenements</code> sur le serveur : bloc commenté sous le bloc 5 bis de
+      <code>outils\table_ref_evenements.sql</code> (mot de passe long, à transmettre à l'équipe infra).</li>
+    <li><strong>Ensuite</strong>, choisir dans SSMS la base de la table, puis exécuter <code>outils\table_ref_evenements.sql</code>
+      en entier (sans danger s'il est relancé ; ses messages nomment la base utilisée et les droits effectifs du compte). Il crée le journal des modifications et son déclencheur (bloc 4 bis),
+      ajoute le compte à la base et lui donne ses droits (bloc 5 bis) : lire, ajouter et modifier <code>dbo.ref_evenements</code>,
+      suppression interdite (<code>DENY DELETE</code>), lire le journal et <code>dbo.Ref_Gares</code>. Lancé avant la création du
+      compte, le script ne peut pas lui donner ses droits : la page affiche alors « L'autorisation SELECT a été refusée » ;
+      il suffit de le relancer.</li>
+  </ol>
+</div></div>
+
+<div class="carte etape"><div class="num">B</div><div>
+  <h3>Service <span class="ou srv">Équipe infra</span></h3>
+  <pre><code>sudo scripts_linux/4_demarrage_automatique.sh admin</code></pre>
+  <p>Le script crée le compte système <code>frequentation-admin</code>, son dossier <code>/var/lib/frequentation-gares</code>
+  (réglages, identifiants, et <code>evenements/</code> pour les images) et le service <code>frequentation-gares-admin</code>
+  (<code>127.0.0.1:8502</code>). Ce service ne peut écrire que dans son dossier : le code et le tableau de bord restent hors de sa portée.
+  Le projet doit être lisible par ce compte (par exemple dans <code>/opt/frequentation_gares</code>).</p>
+</div></div>
+
+<div class="carte etape"><div class="num">C</div><div>
+  <h3>Mot de passe et compte SQL <span class="ou srv">Équipe infra</span></h3>
+  <ol>
+    <li>Créer l'empreinte du mot de passe : <code>.venv/bin/python admin_evenements.py --empreinte</code> (12 caractères au moins).</li>
+    <li>Coller la ligne obtenue dans <code>/var/lib/frequentation-gares/.streamlit/secrets.toml</code>, section <code>[admin.comptes]</code>,
+      et remplir la section <code>[sqlserver_admin]</code> (compte <code>tdb_evenements</code>). Ce fichier n'est lisible que par le service.
+      Plusieurs comptes nommés sont possibles (une ligne chacun) : l'écran de connexion demande alors aussi l'identifiant, et le journal
+      dit qui a fait quoi.</li>
+    <li><code>sudo systemctl restart frequentation-gares-admin</code>, puis vérifier, avec le compte du service :<br>
+      <code>cd /var/lib/frequentation-gares &amp;&amp; sudo -u frequentation-admin /opt/frequentation_gares/.venv/bin/python /opt/frequentation_gares/verifier_installation.py --admin</code></li>
+  </ol>
+  <div class="note alerte">Ces identifiants ne vont jamais dans le <code>secrets.toml</code> du tableau de bord : le tableau de bord public
+  ne doit pas détenir de compte qui écrit.</div>
+</div></div>
+
+<div class="carte etape"><div class="num">D</div><div>
+  <h3>Accès <span class="ou srv">Équipe infra</span></h3>
+  <p>nginx : second bloc <code>server</code> de <code>securite/nginx_frequentation.conf</code>, sur un nom DNS à part. Adapter
+  <code>server_name</code>, le certificat et les plages d'adresses <code>allow</code> (postes autorisés du réseau interne) ; tous les autres
+  sont refusés. Il transmet l'adresse du poste (<code>X-Real-IP</code>), qui sert au blocage après 5 essais manqués.</p>
+  <p>Dans <code>parametres.toml</code>, vérifier <code>[evenements] dossier_images = "/var/lib/frequentation-gares/evenements"</code>, puis
+  redémarrer le tableau de bord : <code>sudo systemctl restart frequentation-gares</code>.</p>
+</div></div>
+
+<p><strong>Au quotidien.</strong> La liste montre les événements à venir, en cours, terminés et masqués. Le formulaire contrôle la saisie avant
+d'enregistrer : dates, chevauchement avec un autre événement pris en compte par la prévision (un jour, un événement), gares choisies dans
+<code>Ref_Gares</code>, image refusée si ce n'est pas une vraie image, fin de service jusqu'à 06h le lendemain (le tableau de bord
+reste « en service » après minuit). Un événement enregistré apparaît dans le tableau de bord en 10 minutes au plus, et dans la prévision
+dès le lendemain matin. Recharger la page garde la connexion, tant qu'elle n'est pas restée 30 minutes sans activité. Journal du service : <code>journalctl -u frequentation-gares-admin -f</code>
+(connexions, échecs, ajouts, modifications).</p>
+
+<p><strong>Réglages du tableau de bord.</strong> La page « Réglages du tableau de bord » change sans déploiement : le logo (livré en deux
+versions à fond transparent, en couleurs et blanche ; par défaut, le logo intact partout, posé sur une carte blanche sur le bordeaux ; un
+clic bascule le bordeaux sur la version blanche ; on peut aussi envoyer un nouveau logo), la bannière de l'en-tête hors événement, les pages
+du menu et l'onglet de l'événement, le rafraîchissement, l'alerte « données en retard », les semaines de référence, les horaires de
+service, les rames et les places par rame. Ils sont rangés dans <code>reglages_tableau_de_bord.json</code>, dans le dossier des images
+(hors du dépôt Git : un déploiement ne les écrase pas), et remplacent les valeurs de <code>parametres.toml</code> ; « Rétablir » revient
+à ces valeurs. Le tableau de bord applique un changement en moins d'une minute, écrans TV compris, sans redémarrage. Il contrôle
+chaque valeur : une valeur refusée est ignorée (ligne « Réglages : » dans son journal) et celle de <code>parametres.toml</code> s'applique.
+L'historique des changements (qui, quand, avant → après) est en bas de la page. Sauvegarder le dossier des images suffit à garder
+images et réglages.</p>
 
 <h2>Comment les chiffres sont calculés</h2>
 <ul>
-  <li><strong>Heure de référence</strong> : les validations arrivent par lots toutes les 30 minutes. Les indicateurs de fréquentation sont donc calculés
+  <li><strong>Heure de référence</strong> : les validations arrivent par lots toutes les 30 minutes. Tous les chiffres « du moment » sont donc calculés
     jusqu'à la <strong>dernière validation reçue</strong>, affichée dans l'en-tête ; les comparaisons « à la même heure » se font à cette heure-là.</li>
   <li><strong>vs. hier à la même heure</strong> : cumul d'aujourd'hui comparé au cumul d'hier arrêté à la même heure.</li>
   <li><strong>vs. semaine habituelle</strong> : passages des 60 dernières minutes, comparés aux mêmes 60 minutes des mêmes jours, les 4 semaines précédentes
@@ -213,8 +280,12 @@ dd { margin: 2px 0 0 0; }
   <tr><th>Ce que l'on voit</th><th>Cause probable</th><th>Solution</th></tr>
   <tr><td>Installation : « No matching distribution found »</td><td>La version de Python choisie à l'étape 1 n'est pas celle du serveur.</td>
     <td>Relancer l'étape 1 avec la bonne version (<code>python --version</code> sur le serveur), recopier <code>paquets\</code>, relancer l'étape 2.</td></tr>
-  <tr><td>« Anaconda introuvable »</td><td>Anaconda est installé dans un dossier inhabituel.</td>
-    <td>Écrire son dossier (celui qui contient <code>python.exe</code>) dans <code>outils\chemin_anaconda.txt</code>.</td></tr>
+  <tr><td>« Streamlit … est trop ancien », ou erreur Python « unexpected keyword argument 'key' »</td><td>L'application a été lancée avec
+    un autre Python que celui du projet (par exemple <code>streamlit run app.py</code> dans l'invite Anaconda, dont le Streamlit est plus
+    ancien que la version 1.53 demandée).</td>
+    <td>Lancer avec <code>scripts\3_lancer.bat</code> (tableau de bord) ou <code>scripts\3_lancer.bat admin</code> (page d'admin), qui
+    utilisent l'environnement <code>.venv</code> du projet. Pas encore de <code>.venv</code> sur un PC avec Internet : dans le dossier du
+    projet, <code>python -m venv .venv</code> puis <code>.venv\Scripts\python.exe -m pip install -r requirements.txt</code>.</td></tr>
   <tr><td>« DLL load failed » au lancement</td><td>Composants Microsoft Visual C++ absents du serveur.</td>
     <td>Installer « Microsoft Visual C++ Redistributable » x64 (téléchargé depuis le PC qui a Internet).</td></tr>
   <tr><td>« Connexion à SQL Server impossible »</td><td>Nom du serveur, identifiants ou pilote incorrects ; réseau fermé entre les deux serveurs.</td>
@@ -227,8 +298,25 @@ dd { margin: 2px 0 0 0; }
     <td>Vérifier la dernière exécution du modèle de prévision et <code>sql\2_previsions.sql</code>.</td></tr>
   <tr><td>Toutes les entrées, aucune sortie (ou l'inverse)</td><td>La valeur qui désigne une sortie (ou une entrée) n'est pas la bonne dans le <code>CASE</code>.</td>
     <td>Corriger les valeurs <code>'entree'</code> / <code>'sortie'</code> dans <code>sql\1_validations.sql</code>.</td></tr>
-  <tr><td>Page lente</td><td>Pas d'<strong>index</strong> (une table de recherche qui évite de relire toute la table) sur la colonne date-heure des validations.</td>
-    <td>Demander un index sur cette colonne à l'administrateur de la base.</td></tr>
+  <tr><td>Page lente</td><td>SQL Server relit toute la table des validations au lieu de se servir d'un <strong>index</strong> (une table de recherche
+    triée par date) : pas d'index sur la colonne renvoyée en <code>date_heure</code>, index sur une autre colonne, date stockée en texte
+    ou calculée par une fonction, ou index qui ne contient pas toutes les colonnes lues par la requête.</td>
+    <td>Lancer <code>python verifier_installation.py</code> : à l'étape 5, il lit la requête et les index de la table, dit lequel
+    de ces cas s'applique et donne l'instruction SQL à faire exécuter par l'administrateur.</td></tr>
+  <tr><td>Page d'admin : « n'est pas configurée »</td><td>Identifiants absents ou illisibles (<code>[admin.comptes]</code>,
+    <code>[sqlserver_admin]</code>), ou mot de passe écrit en clair au lieu de son empreinte.</td>
+    <td>Le détail est dans <code>journalctl -u frequentation-gares-admin</code> ; puis <code>verifier_installation.py --admin</code>.</td></tr>
+  <tr><td>Page d'admin : « Trop d'essais manqués »</td><td>5 mots de passe faux depuis ce poste en 15 minutes (ou 20, tous postes confondus).</td>
+    <td>Attendre la fin du délai, ou redémarrer le service (le compteur repart à zéro). Les échecs sont notés dans son journal.</td></tr>
+  <tr><td>Un réglage de la page d'admin ne s'applique pas</td><td>Valeur refusée au contrôle, ou tableau de bord et page d'admin qui ne
+    lisent pas le même dossier des images.</td><td><code>verifier_installation.py</code> (étape 1) liste les réglages en place et les valeurs
+    refusées ; les deux services doivent avoir le même <code>[evenements] dossier_images</code>.</td></tr>
+  <tr><td>Page d'admin : « Image non enregistrée »</td><td>Dossier des images absent, ou le service n'a pas le droit d'y écrire.</td>
+    <td>Relancer <code>sudo scripts_linux/4_demarrage_automatique.sh admin</code> (il recrée le dossier), puis
+    <code>verifier_installation.py --admin</code>.</td></tr>
+  <tr><td>Une bannière ajoutée ne s'affiche pas</td><td><code>dossier_images</code> n'est pas réglé dans <code>parametres.toml</code>, ou le tableau
+    de bord n'a pas été redémarré après ce réglage.</td><td>Régler <code>[evenements] dossier_images</code>, puis redémarrer le tableau de bord ;
+    l'étape 8 de <code>verifier_installation.py</code> dit où chaque image est trouvée.</td></tr>
   <tr><td>Page injoignable depuis les postes</td><td>Tâche arrêtée, ou port 8501 bloqué par un pare-feu.</td>
     <td>Ouvrir <code>http://localhost:8501</code> sur le serveur ; lire <code>logs\streamlit.log</code> ; faire ouvrir le port côté réseau.</td></tr>
 </table></div>
@@ -236,7 +324,9 @@ dd { margin: 2px 0 0 0; }
 <h2>Mettre à jour l'application</h2>
 <ol>
   <li>Arrêter : <code>scripts\5_arreter.bat</code> (en administrateur).</li>
-  <li>Remplacer les fichiers de l'application, en <strong>gardant</strong> <code>.streamlit\secrets.toml</code>, <code>parametres.toml</code> et le dossier <code>sql\</code>.</li>
+  <li>Remplacer les fichiers de l'application, en <strong>gardant</strong> <code>.streamlit\secrets.toml</code>, <code>parametres.toml</code> et le dossier <code>sql\</code>.
+    Si la nouvelle version ajoute une requête (par exemple <code>sql\5_evenements.sql</code>) ou une section de réglages (par exemple <code>[evenements]</code>),
+    la recopier depuis le paquet.</li>
   <li>Redémarrer : <code>schtasks /run /tn "Frequentation des gares"</code> (ou redémarrer le serveur).</li>
 </ol>
 
@@ -245,18 +335,20 @@ dd { margin: 2px 0 0 0; }
 app.py <span>— l'application (pages et affichage)</span><br>
 donnees.py <span>— lecture des données : SQL Server (mode réel) ou chiffres simulés (mode démonstration)</span><br>
 parametres.py <span>— lecture des réglages</span><br>
-parametres.toml <span>— les réglages (mode, horaires, JOJ, zones)</span><br>
-verifier_installation.py <span>— vérification de la connexion et des requêtes</span><br>
+parametres.toml <span>— les réglages (mode, horaires, événements, zones)</span><br>
+verifier_installation.py <span>— vérification de la connexion et des requêtes ; <code>--admin</code> : celle de la page d'admin</span><br>
+admin_evenements.py <span>— la page d'admin : événements et réglages du tableau de bord (second service, à part du tableau de bord)</span><br>
 requirements.txt <span>— liste des paquets Python</span><br>
-sql\ <span>— les trois requêtes qui décrivent les tables (à adapter)</span><br>
+sql\ <span>— les cinq requêtes qui décrivent les tables (à adapter)</span><br>
+composant_clic\ <span>— petit composant du « clic qui filtre la page » (aucune bibliothèque externe)</span><br>
 .streamlit\config.toml <span>— réglages du serveur web (port 8501, thème)</span><br>
 .streamlit\secrets.toml.exemple <span>— modèle du fichier des identifiants SQL Server</span><br>
 scripts\ <span>— les 5 étapes de l'installation</span><br>
-outils\ <span>— utilitaires appelés par les scripts (tâche planifiée, téléchargements, relance automatique)</span><br>
-assets\ <span>— logos et images</span><br>
+outils\ <span>— utilitaires appelés par les scripts (tâche planifiée, téléchargements, relance automatique) et
+script de création de la table des événements</span><br>
+assets\ <span>— logos et images ; <code>assets\evenements\</code> : bannières et emblèmes des événements</span><br>
 static\ <span>— police et carte, remplis par l'étape 1</span><br>
-scripts_linux/ <span>— les mêmes étapes pour un serveur Linux</span><br>
-paquets\, paquets_linux/, .venv\, logs\ <span>— créés pendant l'installation</span>
+paquets\, .venv\, logs\ <span>— créés pendant l'installation</span>
 </div>
 
 </main>

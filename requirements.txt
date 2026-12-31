@@ -1,5 +1,9 @@
 # Paquets Python du tableau de bord (installés par les scripts du dossier scripts\)
-streamlit>=1.45,<2
+# Streamlit 1.53 au moins : la page d'admin règle la largeur de sa barre latérale (st.set_page_config)
+streamlit>=1.53,<2
 pandas>=1.4
 pyodbc>=5.1,<6
 toml>=0.10; python_version < "3.11"
+# Pillow (déjà fourni par Anaconda) : réduit les images des événements trop grandes ; indispensable à la page
+# d'admin, qui vérifie et ré-encode chaque image envoyée
+pillow>=9

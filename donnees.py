@@ -16,6 +16,11 @@ Colonnes renvoyées
     horaire(a, b)              jour, heure, gare, sens, nb  — par heure
     journalier(a, b)           jour, gare, sens, nb         — par jour
     previsions(a, b)           date_heure, gare, sens, nb, nb_bas, nb_haut (nb_bas / nb_haut facultatifs)
+    evenements(a, b)           événements qui touchent les jours [a, b] (table ref_evenements) : code, libelle,
+                               libelle_court, categorie, date_debut, date_fin, gares, heure_ouverture, heure_fermeture,
+                               objectif, image, embleme (image et embleme : NOMS de fichiers, cherchés dans
+                               le dossier des images du serveur puis dans assets/evenements/ ; les images
+                               ne sont jamais dans la base)
 sens vaut « E » (entrée) ou « S » (sortie).
 """
 from __future__ import annotations
@@ -25,6 +30,7 @@ import re
 import time as _time
 from contextlib import closing
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Callable
 
 import pandas as pd
@@ -37,6 +43,8 @@ COLONNES = {
     "horaire": ["jour", "heure", "gare", "sens", "nb"],
     "journalier": ["jour", "gare", "sens", "nb"],
     "previsions": ["date_heure", "gare", "sens", "nb", "nb_bas", "nb_haut"],
+    "evenements": ["code", "libelle", "libelle_court", "categorie", "date_debut", "date_fin", "gares",
+                   "heure_ouverture", "heure_fermeture", "objectif", "image", "embleme"],
 }
 ETIQUETTE = "/* tableau de bord frequentation : {} */\n"  # repérable dans les traces SQL Server
 
@@ -77,6 +85,99 @@ def _nettoyer(df: pd.DataFrame, nom: str) -> pd.DataFrame:
     if "date_heure" in df:
         df["date_heure"] = pd.to_datetime(df["date_heure"])
     return df.reset_index(drop=True)
+
+
+def _texte(v) -> str:
+    """Texte d'une cellule ; une cellule vide (None, NaN, NA) donne une chaîne vide."""
+    return "" if v is None or (not isinstance(v, str) and pd.isna(v)) else str(v).strip()
+
+
+def nettoyer_evenements(df: pd.DataFrame) -> pd.DataFrame:
+    """Uniformise la liste des événements : dates, heures entières (ou vides), objectif entier, textes sans espaces.
+    Une ligne sans code, sans libellé ou avec des dates illisibles est écartée.
+    image et embleme sont des noms de fichiers (voir image_evenement) : une image reçue de la base est refusée."""
+    df = df.rename(columns={c: str(c).strip().lower() for c in df.columns})
+    fichier = FICHIERS_SQL["evenements"]
+    manquantes = [c for c in ("code", "libelle", "date_debut", "date_fin") if c not in df]
+    if manquantes:
+        raise ErreurDonnees(f"{fichier} : colonne(s) {', '.join(manquantes)} absente(s)",
+                            f"Colonnes reçues : {', '.join(df.columns) or 'aucune'}",
+                            "Nommer les colonnes avec AS code, AS libelle, AS date_debut, AS date_fin.")
+    df = df.copy()
+    for c in COLONNES["evenements"]:
+        if c not in df:
+            df[c] = None
+    for c in ("image", "embleme"):
+        if df[c].map(lambda v: isinstance(v, (bytes, bytearray, memoryview))).any():
+            raise ErreurDonnees(f"{fichier} : la colonne {c} contient une image, et non un nom de fichier",
+                                "Les images ne sont plus stockées dans la base : ce sont des fichiers (dossier des "
+                                "images du serveur, ou assets/evenements/).",
+                                "Mettre à jour la table avec outils/table_ref_evenements.sql, puis renvoyer "
+                                "fichier_banniere AS image et fichier_embleme AS embleme.")
+    for c in ("code", "libelle", "libelle_court", "categorie", "gares", "image", "embleme"):
+        df[c] = df[c].map(_texte)
+    df["categorie"] = df["categorie"].str.lower()
+    for c in ("date_debut", "date_fin"):
+        df[c] = pd.to_datetime(df[c], errors="coerce").dt.date
+    for c in ("heure_ouverture", "heure_fermeture", "objectif"):
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    df["objectif"] = df["objectif"].fillna(0).clip(lower=0).astype(int)
+    df = df[(df["code"] != "") & (df["libelle"] != "") & df["date_debut"].notna() & df["date_fin"].notna()]
+    df = df[df["date_fin"] >= df["date_debut"]]
+    return df[COLONNES["evenements"]].sort_values("date_debut", kind="stable").reset_index(drop=True)
+
+
+# ═══════════════════════ Images des événements ═══════════════════════
+# Des fichiers, jamais dans la base : la table ne donne que leur nom. Deux dossiers, dans cet ordre :
+#   1. le dossier du serveur ([evenements] dossier_images) : images ajoutées par la page d'admin ;
+#   2. assets/evenements/ du projet : images livrées avec le code (JOJ…).
+DOSSIER_IMAGES_EVENEMENTS = Path(__file__).resolve().parent / "assets" / "evenements"
+EXTENSIONS_IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+TAILLE_MAX_IMAGE = 5_000_000  # octets
+_NOM_FICHIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
+
+
+def dossiers_images(dossier_serveur: Path | None = None) -> list[Path]:
+    """Dossiers où chercher une image d'événement, dans l'ordre."""
+    return [d for d in (dossier_serveur, DOSSIER_IMAGES_EVENEMENTS) if d is not None]
+
+
+def nom_dossier_images(dossier: Path) -> str:
+    """Nom lisible d'un dossier d'images : assets/evenements/ pour celui du projet, le chemin complet sinon."""
+    return "assets/evenements/" if dossier == DOSSIER_IMAGES_EVENEMENTS else str(dossier)
+
+
+def image_evenement(nom, dossier_serveur: Path | None = None) -> tuple[Path | None, str]:
+    """Fichier d'image d'un événement : (chemin, problème). Cherché dans le dossier du serveur, puis dans
+    assets/evenements/ (voir dossiers_images).
+
+    Le nom vient de la table : seul un nom de fichier simple est accepté (ni dossier, ni « .. »), et un
+    lien qui mènerait hors du dossier est refusé, pour qu'aucune saisie ne puisse faire lire un autre fichier.
+    Renvoie (None, "") si aucun nom n'est donné, (None, explication) si le fichier est refusé ou absent."""
+    nom = _texte(nom)
+    if not nom:
+        return None, ""
+    if not _NOM_FICHIER.fullmatch(nom) or ".." in nom:
+        return None, (f"nom « {nom} » refusé : un nom de fichier seul, sans dossier, avec des lettres sans "
+                      f"accent, des chiffres, « - », « _ » et « . »")
+    if Path(nom).suffix.lower() not in EXTENSIONS_IMAGES:
+        return None, f"« {nom} » : extension refusée (attendu : {', '.join(EXTENSIONS_IMAGES)})"
+    lieux = dossiers_images(dossier_serveur)
+    for lieu in lieux:
+        try:
+            dossier = lieu.resolve()
+            chemin = (dossier / nom).resolve()
+        except OSError:
+            continue
+        if chemin.parent != dossier:
+            return None, f"« {nom} » : le fichier doit se trouver dans {nom_dossier_images(lieu)}"
+        if chemin.is_file():
+            if chemin.stat().st_size > TAILLE_MAX_IMAGE:
+                return None, f"« {nom} » : fichier de plus de {TAILLE_MAX_IMAGE // 1_000_000} Mo"
+            return chemin, ""
+    proches = sorted(f.name for lieu in lieux if lieu.is_dir() for f in lieu.iterdir() if f.name.lower() == nom.lower())
+    return None, (f"« {nom} » absent du dossier " + " et de ".join(nom_dossier_images(l) for l in lieux)
+                  + (f" (un fichier « {proches[0]} » existe : majuscules et minuscules comptent)" if proches else ""))
 
 
 def _sec(d: datetime) -> datetime:
@@ -219,6 +320,22 @@ class SourceSQL:
         # ce qui se verrait aussitôt — la requête doit ne garder que la dernière exécution.
         return df[COLONNES["previsions"]]
 
+    def evenements(self, debut: date, fin: date) -> pd.DataFrame:
+        """Événements (table ref_evenements) qui touchent au moins un jour de [debut, fin]."""
+        src = self._sous_requete("evenements")
+        sql = (f"SELECT e.*\nFROM (\n{src}\n) AS e\n"
+               "WHERE e.date_fin >= CAST(? AS date) AND e.date_debut <= CAST(? AS date)")
+        try:
+            df = self._executer("evenements", sql, [debut, fin], FICHIERS_SQL["evenements"], cible="evenements")
+        except ErreurDonnees as e:
+            if "fichier_banniere" in e.detail or "fichier_embleme" in e.detail:  # table de la première version
+                raise ErreurDonnees(e.titre, e.detail,
+                                    "La table des événements date de la première version (images dans la base) : la "
+                                    "mettre à jour avec outils/table_ref_evenements.sql (sans danger, rien n'est "
+                                    "effacé sans vérification).") from e
+            raise
+        return nettoyer_evenements(df)
+
 
     def gtfs(self, service_date: date) -> pd.DataFrame:
         """Horaires théoriques GTFS d'une date de service (connexion [sqlserver_gtfs])."""
@@ -265,8 +382,10 @@ class SourceDemo:
     attendu(gare, jour, heure, sens) valeur attendue (sert de prévision)
     """
 
-    def __init__(self, gares: pd.DataFrame, flux: Callable, attendu: Callable, maintenant: Callable[[], datetime]):
+    def __init__(self, gares: pd.DataFrame, flux: Callable, attendu: Callable, maintenant: Callable[[], datetime],
+                 evenements: pd.DataFrame | None = None):
         self._gares, self._flux, self._attendu, self._maintenant = gares, flux, attendu, maintenant
+        self._evts = nettoyer_evenements(evenements if evenements is not None else pd.DataFrame(columns=COLONNES["evenements"]))
 
     def gares(self) -> pd.DataFrame:
         return self._gares.copy()
@@ -325,6 +444,10 @@ class SourceDemo:
         df = pd.DataFrame(lignes, columns=COLONNES["previsions"])
         df["date_heure"] = pd.to_datetime(df["date_heure"])
         return df
+
+    def evenements(self, debut: date, fin: date) -> pd.DataFrame:
+        e = self._evts
+        return e[(e["date_fin"] >= debut) & (e["date_debut"] <= fin)].reset_index(drop=True)
 
 
 def chronometrer(f: Callable, *args):

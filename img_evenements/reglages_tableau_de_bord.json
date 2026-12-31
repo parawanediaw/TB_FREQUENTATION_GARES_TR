@@ -1,0 +1,36 @@
+{
+ "format": 1,
+ "version": 4,
+ "valeurs": {},
+ "historique": [
+  {
+   "quand": "30/12/2026 12:41",
+   "qui": "admin",
+   "reglage": "Onglet de l'événement",
+   "avant": "masqué",
+   "apres": "affiché"
+  },
+  {
+   "quand": "30/12/2026 12:35",
+   "qui": "admin",
+   "reglage": "Onglet de l'événement",
+   "avant": "affiché",
+   "apres": "masqué"
+  },
+  {
+   "quand": "30/12/2026 12:28",
+   "qui": "admin",
+   "reglage": "Logo sur le bordeaux",
+   "avant": "blanc",
+   "apres": "en couleurs, sur une carte blanche"
+  },
+  {
+   "quand": "30/12/2026 12:26",
+   "qui": "admin",
+   "reglage": "Logo sur le bordeaux",
+   "avant": "en couleurs, sur une carte blanche",
+   "apres": "blanc"
+  }
+ ],
+ "maj": "30/12/2026 12:41"
+}
